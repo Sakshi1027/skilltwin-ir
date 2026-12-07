@@ -1,0 +1,610 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{url}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.15}
+\raggedbottom
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+
+\begin{document}
+
+\title{SkillTwin-IR: An Explainable Bayesian Digital Skill Twin and Evidence-Based Interview Readiness Platform}
+
+\author{
+\IEEEauthorblockN{Rashmi R}
+\IEEEauthorblockA{\textit{Assistant Professor, Dept. of CSE} \\
+\textit{RV College of Engineering}\\
+Bengaluru, India \\
+rashmir@rvce.edu.in}
+\and
+\IEEEauthorblockN{Sakshi A S}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{RV College of Engineering}\\
+Bengaluru, India \\
+sakshias.cs23@rvce.edu.in}
+\linebreakand
+\IEEEauthorblockN{Shreya T N}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{RV College of Engineering}\\
+Bengaluru, India \\
+shreyatn.cs24@rvce.edu.in}
+\and
+\IEEEauthorblockN{Shilpa G}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{RV College of Engineering}\\
+Bengaluru, India \\
+shilpag.cs24@rvce.edu.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Students preparing for technical placements often rely on practice tools that hide how mastery scores are calculated, count unverified resume keywords as real skill, and drill isolated questions without checking prerequisite foundations. We built \textbf{SkillTwin-IR}, an evidence-based interview readiness web application organized around a Hybrid Bayesian Digital Skill Twin. For each student and skill, SkillTwin-IR tracks a mastery estimate $K$ and uncertainty $\sigma$ using a conjugate Beta-Bernoulli posterior ($\alpha_0 = \beta_0 = 2$). Only eligible, idempotent assessment responses and Docker-sandboxed coding submissions update these parameters; resume uploads, remediation checklists, and mock interview scores stay separate so they cannot inflate mastery. Over a verified directed acyclic graph (DAG) of 52 skills and 40 prerequisite edges, a Root Cause Analysis (RCA) module separates confirmed foundational gaps ($n \ge 3, K < 0.45$) from missing baseline evidence ($n < 3$). The system also includes an isolated Docker code runner (Python~3, C++17, Java~21), server-timed practice, closed-loop remediation with baseline-snapshot reassessment, role readiness tracking for Software Engineer, Data Analyst, and ML Engineer roles, and a configurable LLM question generator (supporting OpenAI, Gemini, Anthropic, and local Ollama \texttt{qwen2.5:7b-instruct}) with schema checks, SHA-256/Jaccard deduplication, and staging promotion. Built with FastAPI, PostgreSQL, Next.js, React, and TypeScript, the platform passes all 295 backend tests across 18 suites and 26/28 live browser end-to-end checks.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Digital Skill Twin, Bayesian Knowledge Tracing, Root Cause Analysis, Directed Acyclic Graph, Docker Code Sandbox, Interview Readiness, FastAPI, Large Language Models.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Students preparing for technical interviews in Software Engineering, Data Analytics, and Machine Learning usually bounce between disconnected tools: static multiple-choice quizzes, online coding judges, and keyword-based resume scanners. Each tool produces its own score, yet none gives an honest, uncertainty-aware answer to a simple question: \textit{is the candidate actually ready for the target role?}
+
+Combining these signals into one readiness view runs into four practical problems:
+\begin{enumerate}
+    \item \textbf{Resume Claims vs.\ Real Skill:} Skills parsed from a PDF or DOCX resume only show what a student wrote down. Counting them as mastery inflates readiness without any problem-solving proof.
+    \item \textbf{Missing Confidence Bounds:} A raw percentage score cannot tell apart a student who got 1/1 right by luck from one who answered 15/15 across difficulties, which leads to premature ``Ready'' labels.
+    \item \textbf{Untraced Prerequisite Gaps:} When a student misses questions in \textit{Deep Learning} or \textit{Dynamic Programming}, flat trackers cannot walk backward through strict prerequisites (such as \textit{Python}, \textit{Machine Learning}, or \textit{Recursion}) or tell a weak foundation apart from missing data.
+    \item \textbf{Unsafe Code Grading and Thin Question Banks:} Running user-submitted code on the application host opens obvious security holes, while small static question banks run dry quickly unless backed by a checked, duplicate-free generation workflow.
+\end{enumerate}
+
+\textbf{SkillTwin-IR} addresses these issues on a FastAPI~\cite{ramirez2024fastapi}, PostgreSQL~\cite{postgresql2024}, SQLAlchemy~\cite{sqlalchemy2024}, Docker~\cite{merkel2014docker}, and Next.js~16~\cite{nextjs2024} stack. It brings together Beta-Bernoulli Bayesian skill tracking, a 52-skill prerequisite DAG for root-cause diagnosis, remediation and reassessment with baseline snapshots, timed practice, a locked-down coding sandbox, independent mock interviews, role readiness prediction, and an Ollama-backed question generator~\cite{qwen2024technical} behind \texttt{X-User-ID} ownership checks.
+
+\section{Literature Survey}
+Probabilistic student modeling grew largely out of Bayesian Knowledge Tracing (BKT)~\cite{yudelson2013individualized,pelanek2017bayesian} and Item Response Theory (IRT)~\cite{embretson2013item}. Individualized BKT~\cite{yudelson2013individualized} fits student-specific parameters onto a two-state hidden Markov model, while IRT places item difficulty and learner ability on a shared latent scale~\cite{pelanek2017bayesian}. Even so, standard BKT treats skills in isolation and rarely shows posterior variance directly to learners as a measure of confidence.
+
+Later work turned to neural and graph models to capture concept links. Piech et al.~\cite{piech2015deep} proposed Deep Knowledge Tracing (DKT) with recurrent networks, and Khajah et al.~\cite{khajah2016deep} examined where deep models help compared with structured Bayesian approaches. Attention models like SAKT~\cite{pandey2019self} and AKT~\cite{ghosh2020context}, alongside Graph Knowledge Tracing (GKT)~\cite{nakagawa2019gkt}, pushed next-question prediction higher by encoding concept structure~\cite{abdelrahman2023knowledge}. The trade-off is interpretability: dense hidden states are hard to explain to a student preparing for interviews, and most models blur strict prerequisites with loose topic similarity.
+
+Work on instructional remediation~\cite{chi2011instructional} points toward fixing upstream bottlenecks rather than repeating surface drills. In programming education, surveys of automated feedback tools~\cite{keuning2018systematic} and container isolation~\cite{merkel2014docker} stress sandboxed grading and clear test output, yet few open web platforms link sandboxed coding results, strict prerequisite diagnosis, and non-mutating resume or mock-interview signals in one auditable system. Large language models~\cite{chen2021evaluating,kasneci2023chatgpt,qwen2024technical} have also been used to draft assessment items~\cite{kurdi2020systematic}, though raw LLM output still suffers from wrong answer keys and near-duplicates without strict validation gates.
+
+\subsection{Research Gap}
+Existing placement and adaptive-learning prototypes typically isolate quiz scoring, coding execution, and prerequisite visualization, or allow unverified signals (resume keywords, skipped items, or self-paced activity completions) to distort mastery estimates. Table~\ref{tab:litgap} compares prior approaches with SkillTwin-IR.
+
+\begin{table}[t]
+\centering
+\caption{Comparison of Prior Assessment Systems and SkillTwin-IR}
+\label{tab:litgap}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}l X c c c@{}}
+\toprule
+\textbf{System / Study} & \textbf{Core Method} & \textbf{Uncert.} & \textbf{Strict RCA} & \textbf{Sandbox} \\
+\midrule
+Yudelson et al.~\cite{yudelson2013individualized} & Individualized BKT & No & No & No \\
+Piech et al.~\cite{piech2015deep} & LSTM Deep KT & No & No & No \\
+Pandey \& Karypis~\cite{pandey2019self} & Self-Attentive KT & No & No & No \\
+Nakagawa et al.~\cite{nakagawa2019gkt} & Graph KT (GNN) & No & Partial & No \\
+Keuning et al.~\cite{keuning2018systematic} & Automated Prog.\ Feedback & No & No & Yes \\
+\textbf{SkillTwin-IR} & \textbf{Beta-Bernoulli + DAG + Docker} & \textbf{Yes} & \textbf{Yes} & \textbf{Yes} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Methodology}
+SkillTwin-IR splits the user interface from Bayesian inference, Docker execution, and LLM staging across four layers: a Next.js/React frontend, a FastAPI REST API, domain services, and a PostgreSQL + Docker runtime (Fig.~\ref{fig:architecture}).
+
+\begin{figure*}[!htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={rectangle, rounded corners=3pt, draw=black!70, fill=blue!5, text width=2.55cm, align=center, font=\scriptsize, minimum height=0.85cm},
+    svc/.style={rectangle, rounded corners=3pt, draw=black!70, fill=teal!6, text width=2.55cm, align=center, font=\scriptsize, minimum height=0.85cm},
+    store/.style={rectangle, rounded corners=3pt, draw=black!70, fill=orange!8, text width=2.55cm, align=center, font=\scriptsize, minimum height=0.85cm},
+    arr/.style={-{Stealth[scale=0.8]}, thick, draw=black!70}
+]
+% Tier 1: Frontend
+\node[box] (ui1) {Onboarding \&\\Resume Upload};
+\node[box, right=of ui1] (ui2) {Diagnostic, Practice\\\& Timed Sessions};
+\node[box, right=of ui2] (ui3) {Skill Graph, RCA\\\& Reassessment};
+\node[box, right=of ui3] (ui4) {Coding Editor,\\Mock Int. \& Readiness};
+
+% Tier 2: API & Identity
+\node[svc, below=0.75cm of ui1] (api1) {Resume Parser\\(PyMuPDF / DOCX)};
+\node[svc, below=0.75cm of ui2] (api2) {Bayesian Skill Twin\\($\alpha, \beta, K, \sigma$)};
+\node[svc, below=0.75cm of ui3] (api3) {Strict DAG RCA\\\& Remediation};
+\node[svc, below=0.75cm of ui4] (api4) {Readiness Engine\\\& LLM Generator};
+
+% Tier 3: Execution & Storage
+\node[store, below=0.75cm of api1] (db1) {PostgreSQL\\(26 Tables, Alembic)};
+\node[store, below=0.75cm of api2] (db2) {Idempotent Evidence\\\& Snapshots};
+\node[store, below=0.75cm of api3] (db3) {Docker Sandbox\\(Py / C++ / Java)};
+\node[store, below=0.75cm of api4] (db4) {Ollama / Cloud LLM\\Staging \& Dedup};
+
+\draw[arr] (ui1) -- (api1);
+\draw[arr] (ui2) -- (api2);
+\draw[arr] (ui3) -- (api3);
+\draw[arr] (ui4) -- (api4);
+
+\draw[arr] (api1) -- (db1);
+\draw[arr] (api2) -- (db2);
+\draw[arr] (api3) -- (db2);
+\draw[arr] (api4) -- (db3);
+\draw[arr] (api4) -- (db4);
+\draw[arr] (api2) -- (api3);
+\draw[arr] (api3) -- (api4);
+\end{tikzpicture}
+\caption{Four-tier SkillTwin-IR architecture separating UI presentation, FastAPI ownership-enforced services, Bayesian evidence persistence, Docker code isolation, and LLM staging.}
+\label{fig:architecture}
+\end{figure*}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig1_dashboard.png}
+    \caption{Student Dashboard showing Interview Readiness (62\%), tracked skills, ATS resume signal (92\% on \texttt{sample\_resume.docx}), and Skill Twin preview.}
+    \label{fig:dashboard}
+\end{figure}
+
+\subsection{Skill Taxonomy, Role Mappings, and Question Bank}
+The platform models 52 technical skills organized across 11 domains (Programming, DSA, OOP, Databases, Web Development, Operating Systems, Computer Networks, AI/ML, Cloud, Version Control, and Data Analytics) and 3 target placement roles: \textit{Software Engineer} (9 mapped skills), \textit{Data Analyst} (6 mapped skills), and \textit{ML Engineer} (9 mapped skills), covering 18 unique role-mapped skills. Table~\ref{tab:dataset} summarizes the verified database inventory.
+
+\begin{table}[t]
+\centering
+\caption{SkillTwin-IR Taxonomy and Question Bank Inventory}
+\label{tab:dataset}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}X r r@{}}
+\toprule
+\textbf{Catalog Dimension} & \textbf{Count} & \textbf{Notes} \\
+\midrule
+Total Skills & 52 & Includes \textit{Strings}, \textit{Search/Sort}, \textit{Recursion} \\
+Prerequisite Edges & 40 & Cycle-checked DAG (\texttt{STRICT\_PREREQUISITE}) \\
+Target Roles & 3 & SWE (9), Data Analyst (6), ML Engineer (9) \\
+Regular Questions & 142 & MCQs + Short-Answer + Scenario-Based \\
+Coding Problems & 6 & Multi-test (Sample + Hidden), Py/C++/Java \\
+LLM Staging Drafts & 36 & 35 Promoted, 1 Rejected (0 unvalidated) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Hybrid Bayesian Skill Twin Formulation}
+Each student-skill pair $(u, s)$ is initialized with a weak, neutral Beta prior $\alpha_0 = 2.0$, $\beta_0 = 2.0$ (equivalent to four pseudo-observations). For every eligible, answered response mapped to skill $s$:
+\begin{equation}
+    (\alpha, \beta) \leftarrow
+    \begin{cases}
+        (\alpha + 1, \beta) & \text{if } \texttt{is\_correct} = \text{True}, \\
+        (\alpha, \beta + 1) & \text{if } \texttt{is\_correct} = \text{False}.
+    \end{cases}
+\end{equation}
+
+The posterior knowledge estimate $K$, posterior variance $\mathrm{Var}(K)$, epistemic uncertainty $\sigma$, and observed evidence count $n$ are computed directly as:
+\begin{align}
+    K &= \frac{\alpha}{\alpha + \beta}, \\
+    \mathrm{Var}(K) &= \frac{\alpha \beta}{(\alpha + \beta)^2 (\alpha + \beta + 1)}, \\
+    \sigma &= \sqrt{\mathrm{Var}(K)}, \quad n = \alpha + \beta - 4.
+\end{align}
+
+Besides $K$ and $\sigma$, the Skill Twin records separate behavioral signals: \textit{time\_efficiency} (median \texttt{response\_time\_seconds} across eligible answered items), \textit{error\_stability}, \textit{hint\_dependency}, and cross-session \textit{retention} (requiring $\ge 2$ sessions at least 24~h apart, otherwise marked \texttt{UNAVAILABLE}).
+
+Four rules keep noisy or unverified inputs out of $(\alpha, \beta)$:
+\begin{itemize}
+    \item \textbf{Skipped Question Neutrality:} Unanswered items (\texttt{is\_answered = False}) never increment $\beta$.
+    \item \textbf{Resume Isolation:} Extracted resume skills (\texttt{StudentSkill.source = "resume"}) never modify $\alpha$ or $\beta$.
+    \item \textbf{Atomic Idempotency:} Assessment responses (\texttt{skill\_twin\_processed}) and coding submissions (\texttt{idempotency\_key} unique constraint) prevent duplicate evidence counting on retries.
+    \item \textbf{Non-Mutating Analytics:} Remediation activity completions and mock interviews never alter Skill Twin parameters.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Target Role Skill Mappings and Coverage Targets}
+\label{tab:role_mappings}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l c X@{}}
+\toprule
+\textbf{Target Role} & \textbf{Skills} & \textbf{Required Skill Set} \\
+\midrule
+Software Engineer & 9 & Python, Arrays, Hashing, Trees, Graphs, OOP, DBMS, Operating Systems, Computer Networks \\
+Data Analyst & 6 & SQL, Python, Statistics \& Probability, Data Analysis, DBMS, PostgreSQL \\
+ML Engineer & 9 & Python, Machine Learning, Statistics \& Probability, Deep Learning, Data Preprocessing, Model Evaluation, Arrays, SQL, Dynamic Programming \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Algorithm~\ref{alg:skill_twin} formalizes the transactional Bayesian update procedure.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\node[draw=black!60, rounded corners=3pt, fill=gray!4, inner sep=6pt, text width=0.93\columnwidth, font=\scriptsize] (alg1) {
+\textbf{Algorithm 1: Idempotent Beta-Bernoulli Skill Twin Update}\\[3pt]
+\begin{algorithmic}[1]
+\REQUIRE Response $r$, Session $S$, Caller $u$
+\IF{$S.\text{user\_id} \neq u$ \OR $r.\text{skill\_twin\_processed}$ \OR $\neg r.\text{is\_answered}$}
+    \RETURN \textsc{SkipUpdate}
+\ENDIF
+\FOR{each mapped skill $s \in \text{QuestionSkills}(r.\text{question\_id})$}
+    \STATE Load or initialize $\text{SkillState}(u, s)$ with $\alpha \leftarrow 2.0, \beta \leftarrow 2.0$
+    \IF{$r.\text{is\_correct}$}
+        \STATE $\alpha \leftarrow \alpha + 1.0$
+    \ELSE
+        \STATE $\beta \leftarrow \beta + 1.0$
+    \ENDIF
+    \STATE $K \leftarrow \alpha / (\alpha + \beta)$
+    \STATE $\sigma \leftarrow \sqrt{(\alpha \beta) / ((\alpha + \beta)^2 (\alpha + \beta + 1))}$
+\ENDFOR
+\STATE Set $r.\text{skill\_twin\_processed} \leftarrow \text{True}$ and commit atomically
+\end{algorithmic}
+};
+\end{tikzpicture}
+\label{alg:skill_twin}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig2_skill_twin.png}
+    \caption{Dynamic Skill Twin inspector displaying per-skill posterior mastery $K$, uncertainty $\pm\sigma$, $(\alpha, \beta)$ counts, and median response times.}
+    \label{fig:skill_twin}
+\end{figure}
+
+\subsection{Strict-Prerequisite DAG and Root Cause Analysis}
+For a target skill $s_t$, the RCA engine performs breadth-first traversal strictly over \texttt{STRICT\_PREREQUISITE} ancestor edges, excluding \texttt{RECOMMENDED\_FOUNDATION} and \texttt{RELATED\_SKILL} edges. Each ancestor $a$ is classified using centralized thresholds ($n_{\min} = 3$, $\tau_{\text{low}} = 0.45$, $\tau_{\text{adeq}} = 0.65$, $\sigma_{\max} = 0.20$):
+\begin{itemize}
+    \item \textbf{Insufficient Evidence:} $n_a < 3$ (missing data is never mislabeled as weakness).
+    \item \textbf{Foundational Gap Candidate:} $n_a \ge 3$ and $K_a < 0.45$.
+    \item \textbf{Moderate / Adequate:} $0.45 \le K_a < 0.65$ or $K_a \ge 0.65$ with $\sigma_a \le 0.20$.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\node[draw=black!60, rounded corners=3pt, fill=gray!4, inner sep=6pt, text width=0.93\columnwidth, font=\scriptsize] (alg2) {
+\textbf{Algorithm 2: Strict-Prerequisite BFS Root Cause Analysis}\\[3pt]
+\begin{algorithmic}[1]
+\REQUIRE Target skill $s_t$, Student $u$, Graph $G = (V, E_{\text{strict}})$
+\STATE Traverse reverse edges in $E_{\text{strict}}$ from $s_t$ via BFS to collect strict ancestors $A(s_t)$ and shortest paths
+\IF{$A(s_t) = \emptyset$}
+    \RETURN \textsc{FoundationalSkill} (0 strict prerequisites)
+\ENDIF
+\FOR{each $a \in A(s_t)$}
+    \STATE Fetch $\text{SkillState}(u, a)$ and answered response count $n_a$
+    \IF{$n_a < 3$}
+        \STATE Classify $a$ as \texttt{INSUFFICIENT\_EVIDENCE}
+    \ELSIF{$K_a < 0.45$}
+        \STATE Classify $a$ as \texttt{LOW\_OBSERVED\_PERFORMANCE} (Gap Candidate)
+    \ELSIF{$K_a < 0.65$}
+        \STATE Classify $a$ as \texttt{MODERATE\_OBSERVED\_PERFORMANCE}
+    \ELSE
+        \STATE Classify $a$ as \texttt{ADEQUATE\_OBSERVED\_PERFORMANCE}
+    \ENDIF
+\ENDFOR
+\end{algorithmic}
+};
+\end{tikzpicture}
+\label{alg:rca}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig3_skill_graph.png}
+    \caption{Interactive 52-skill, 40-edge DAG Skill Graph with fit-to-view layout, domain filter, and non-obscuring collapsible legend.}
+    \label{fig:skill_graph}
+\end{figure}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig4_root_cause.png}
+    \caption{Root Cause Analysis for \textit{Deep Learning} displaying 3 strict prerequisite paths and explicit \texttt{INSUFFICIENT\_EVIDENCE} reasoning.}
+    \label{fig:rca}
+\end{figure}
+
+\subsection{Remediation, Reassessment, Timed Practice, and Mock Interviews}
+When RCA or diagnostic assessments reveal gaps, students generate a personalized remediation plan containing structured learning activities. Completing activities updates plan progress without mutating $(\alpha, \beta)$. Eligible plans unlock targeted reassessment, which records a pre-reassessment baseline snapshot $(K_{\text{pre}}, \sigma_{\text{pre}})$ and computes post-assessment improvement:
+\begin{equation}
+    \Delta K = K_{\text{post}} - K_{\text{pre}}, \qquad \Delta \sigma = \sigma_{\text{post}} - \sigma_{\text{pre}}.
+\end{equation}
+Fig.~\ref{fig:remediation_flow} illustrates this closed-loop remediation-to-readiness pipeline.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm and 0.55cm,
+    rbox/.style={rectangle, rounded corners=3pt, draw=black!70, fill=blue!6, text width=2.85cm, align=center, font=\scriptsize, inner sep=4pt, minimum height=0.82cm},
+    arr/.style={-{Stealth[scale=0.75]}, thick, draw=black!70}
+]
+\node[rbox] (s1) {RCA Gap\\Detection};
+\node[rbox, right=of s1] (s2) {Remediation Plan\\(Non-Mutating)};
+\node[rbox, below=of s2] (s3) {Baseline Snapshot\\$(K_{\text{pre}}, \sigma_{\text{pre}})$};
+\node[rbox, below=of s1] (s4) {Reassessment\\\& $\Delta K$ Report};
+\draw[arr] (s1) -- (s2);
+\draw[arr] (s2) -- (s3);
+\draw[arr] (s3) -- (s4);
+\end{tikzpicture}
+\caption{Closed-loop remediation and reassessment pipeline preserving baseline snapshots without inflating mastery during activity completion.}
+\label{fig:remediation_flow}
+\end{figure}
+
+Timed practice sessions enforce server-side deadlines (\texttt{expires\_at}); expired or completed sessions persist analytics at \texttt{/timed-practice/[sessionId]/report}. Mock interviews run configurable role-based sessions whose scores remain independent supporting signals and never mutate Bayesian $(\alpha, \beta)$.
+
+\subsection{Docker-Isolated Coding Sandbox}
+Code execution runs exclusively inside ephemeral Docker containers (\texttt{python:3.12-alpine}, \texttt{frolvlad/alpine-gxx}, \texttt{eclipse-temurin:21-jdk-alpine}) with zero host fallback. Table~\ref{tab:sandbox} details the enforced container hardening controls. Hidden test inputs are piped via \texttt{stdin} only, and expected outputs never enter the container. Sample \textit{Run} calls never update Skill Twin state, while \textit{Submit} calls attribute evidence only to the primary mapped skill on \texttt{ACCEPTED} or \texttt{WRONG\_ANSWER} outcomes (excluding compilation, timeout, or infrastructure errors).
+
+\begin{table}[t]
+\centering
+\caption{Docker Coding Sandbox Security Hardening Controls}
+\label{tab:sandbox}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l X@{}}
+\toprule
+\textbf{Control} & \textbf{Enforced Docker Parameter / Policy} \\
+\midrule
+Network Isolation & \texttt{--network=none} (no outbound or loopback access) \\
+Privilege Drop & \texttt{--user=65534:65534}, \texttt{--cap-drop=ALL}, \texttt{no-new-privileges} \\
+Filesystem & \texttt{--read-only} rootfs + bounded \texttt{tmpfs} mount \\
+Resource Caps & \texttt{--cpus=1.0}, bounded RAM/swap, \texttt{--pids-limit=64} \\
+Timeouts \& Cleanup & 15~s compile cap, wall-clock run timeout, forced \mbox{\texttt{docker rm -f}} \\
+Output \& Secrets & 64~KB stream truncation; hidden expected outputs stay on host \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig6_coding.png}
+    \caption{Docker-isolated coding environment showing problem specification, constraints, sample test cases, and submission controls.}
+    \label{fig:coding}
+\end{figure}
+
+\subsection{Role Readiness and Controlled LLM Question Generation}
+For target roles (\textit{Software Engineer}, \textit{Data Analyst}, \textit{ML Engineer}), the readiness engine classifies each required role skill into \texttt{DEMONSTRATED} ($n \ge 3, K \ge 0.65, \sigma \le 0.20$), \texttt{NEEDS\_IMPROVEMENT} ($n \ge 3, K < 0.65$), \texttt{PREREQUISITE\_GAP}, \texttt{INSUFFICIENT\_EVIDENCE} ($0 < n < 3$), or \texttt{NOT\_ASSESSED} ($n = 0$). Resume-only skills are never classified as \texttt{DEMONSTRATED}, and a role is never labeled \texttt{READY} while required skills remain unassessed.
+
+To grow the placement question bank without risking bad answer keys, SkillTwin-IR uses a provider-agnostic LLM pipeline supporting OpenAI, Gemini, Anthropic, and local Ollama (\texttt{qwen2.5:7b-instruct}), falling back to \texttt{NoopProvider} when unconfigured. On resume upload (\texttt{POST /resumes/}) or skill creation (\texttt{POST /skills}), FastAPI \texttt{BackgroundTasks} automatically top up any skill with fewer than \texttt{AUTO\_GENERATE\_MIN\_QUESTIONS = 5} items. Table~\ref{tab:llm_pipeline} lists the five validation gates.
+
+\begin{table}[t]
+\centering
+\caption{Controlled LLM Question-Generation Pipeline Gates}
+\label{tab:llm_pipeline}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l X@{}}
+\toprule
+\textbf{Pipeline Stage} & \textbf{Enforced Guarantee} \\
+\midrule
+1. Staging Persistence & Drafts stored in \texttt{generated\_question\_drafts}; never written directly to production. \\
+2. Deduplication & Exact SHA-256 \texttt{content\_hash} + Jaccard token overlap ($\ge 0.75$) rejection. \\
+3. Schema Validation & 4 distinct MCQ options + exact \texttt{correct\_answer} match; non-empty rubrics. \\
+4. Sandbox Gate & Coding \texttt{reference\_solution} must pass all sample and hidden tests in Docker. \\
+5. Promotion & Only \texttt{VALIDATED} drafts promote to \texttt{questions} / \texttt{coding\_questions}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig5_readiness.png}
+    \caption{Role Readiness prediction for \textit{Software Engineer} showing 22\% evidence coverage, confidence level, and per-skill classifications.}
+    \label{fig:readiness}
+\end{figure}
+
+\FloatBarrier
+\section{Results and Discussions}
+
+\subsection{System Verification and Regression Performance}
+All automated checks were executed against an isolated PostgreSQL test database (\texttt{skilltwin\_test}) and the Next.js production compiler. Table~\ref{tab:verification} summarizes the overall regression and static validation results, and Table~\ref{tab:test_breakdown} details the exact test counts across all 18 backend test modules (totaling 295 passing tests, 0 failures).
+
+\begin{table}[t]
+\centering
+\caption{Regression, Static Validation, and Security Results}
+\label{tab:verification}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}l X l@{}}
+\toprule
+\textbf{Audit Dimension} & \textbf{Observed Result} & \textbf{Status} \\
+\midrule
+Backend \texttt{pytest} Suite & 295 passed, 0 failed (incl.\ live Docker tests) & PASS \\
+Alembic Migrations & Head \texttt{b2c3d4e5f6a7}, 0 pending ops & PASS \\
+TypeScript Check & \texttt{npx tsc --noEmit}: 0 errors & PASS \\
+ESLint Baseline & 32 problems vs.\ 41-problem baseline (0 new) & PASS \\
+Production Build & \texttt{next build --webpack}: 23/23 routes & PASS \\
+Ownership Isolation & Live \texttt{401} (missing), \texttt{400} (bad), \texttt{403} (cross-user) & PASS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Per-Module Backend Pytest Suite Breakdown (295 Total Passed)}
+\label{tab:test_breakdown}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}X r X r@{}}
+\toprule
+\textbf{Test Module} & \textbf{Count} & \textbf{Test Module} & \textbf{Count} \\
+\midrule
+\texttt{test\_coding.py} & 37 & \texttt{test\_skill\_twin.py} & 27 \\
+\texttt{test\_mock\_interview.py} & 26 & \texttt{test\_skill\_dependencies.py} & 26 \\
+\texttt{test\_reassessment.py} & 24 & \texttt{test\_remediation.py} & 24 \\
+\texttt{test\_timed\_practice.py} & 24 & \texttt{test\_practice\_engine.py} & 22 \\
+\texttt{test\_readiness.py} & 19 & \texttt{test\_root\_cause.py} & 18 \\
+\texttt{test\_question\_generation.py} & 12 & \texttt{test\_onboarding.py} & 11 \\
+\texttt{test\_security\_ownership.py} & 6 & \texttt{test\_skill\_extraction.py} & 6 \\
+\texttt{test\_resume\_processing.py} & 4 & \texttt{test\_test\_infrastructure.py} & 4 \\
+\texttt{test\_diagnostic.py} & 3 & \texttt{test\_e2e\_student\_journey.py} & 2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Role Readiness and Question Bank Coverage}
+Fig.~\ref{fig:coverage_chart} compares current question counts across key role-critical skills after the initial Ollama (\texttt{qwen2.5:7b-instruct}) expansion batches. The validation gate automatically caught and rejected malformed Draft~\#13 (\textit{TensorFlow}) where \texttt{correct\_answer} did not match \texttt{options}, preventing corrupted data from entering production.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    width=\columnwidth,
+    height=4.8cm,
+    bar width=9pt,
+    ylabel={Total Questions},
+    symbolic x coords={Python,Arrays,DP,Hashing,DBMS,OOP,OS,CN,SQL},
+    xtick=data,
+    x tick label style={rotate=30, anchor=east, font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    ylabel style={font=\scriptsize},
+    ymin=0,
+    ymax=18,
+    nodes near coords,
+    every node near coord/.append style={font=\tiny},
+    grid=major,
+    grid style={dashed, gray!30}
+]
+\addplot[fill=blue!55] coordinates {
+    (Python,14) (Arrays,9) (DP,8) (Hashing,7) (DBMS,6) (OOP,5) (OS,5) (CN,5) (SQL,5)
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Question distribution across role-critical skills following controlled Ollama generation (\textit{Python} expanded via Batch~A MCQs, interview, and scenario items).}
+\label{fig:coverage_chart}
+\end{figure}
+
+\subsection{System Architecture and API Security}
+Protected routes enforce development identity checks through \texttt{require\_dev\_user\_id} and \texttt{assert\_same\_user}. Table~\ref{tab:security} lists the HTTP status codes verified against the running FastAPI server. Before a student submits an answer, question endpoints omit \texttt{correct\_answer}, \texttt{evaluation\_criteria}, and \texttt{hidden\_test\_cases} from JSON payloads.
+
+\begin{table}[H]
+\centering
+\caption{Live API Ownership and Identity Enforcement Matrix}
+\label{tab:security}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}p{3.0cm} X c@{}}
+\toprule
+\textbf{Security Probe} & \textbf{Target Endpoint} & \textbf{HTTP} \\
+\midrule
+Missing \texttt{X-User-ID} & \texttt{GET /users/1} & 401 \\
+Bad / negative ID & \texttt{GET /users/1} (\texttt{abc}, \texttt{-1}) & 400 \\
+Unknown ID (\texttt{99999}) & \texttt{GET /users/1} & 401 \\
+Cross-user path (15$\rightarrow$1) & \texttt{/users/1}, \texttt{/api/readiness/1/1} & 403 \\
+Cross-user query (15$\rightarrow$1) & \texttt{/api/reassessment/history?user\_id=1} & 403 \\
+Cross-user body (15$\rightarrow$1) & \texttt{POST /assessments} (\texttt{user\_id=1}) & 403 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{User Interface Evaluation}
+Live browser testing was conducted in Google Chrome at both desktop ($1440\times900$) and tablet ($768\times900$) viewports. At $768\times900$, the navigation sidebar collapses cleanly into a mobile quick-navigation bar with zero horizontal overflow, and widened content containers (\texttt{max-w-4xl} and \texttt{max-w-5xl}) eliminate unused right-hand whitespace. Across Figs.~\ref{fig:dashboard}--\ref{fig:timed_report}, every core workflow renders cleanly with zero HTTP~500 errors and zero unhandled JS exceptions:
+\begin{itemize}
+    \item \textbf{Dashboard \& Skill Twin (Figs.~\ref{fig:dashboard}, \ref{fig:skill_twin}):} Aggregates readiness, ATS resume alignment, and per-skill $(\alpha, \beta, K, \sigma)$ telemetry.
+    \item \textbf{Skill Graph \& RCA (Figs.~\ref{fig:skill_graph}, \ref{fig:rca}):} Automatic fit-to-view centering and a collapsible legend keep all 52 nodes unobstructed, while RCA dynamically updates its strict-ancestor summary per target skill.
+    \item \textbf{Coding, Readiness \& Timed Reports (Figs.~\ref{fig:coding}, \ref{fig:readiness}, \ref{fig:timed_report}):} Docker sample/submit feedback, role-switching readiness breakdowns, and persistent timed-practice reports survive full page reloads.
+\end{itemize}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.96\columnwidth]{fig7_timed_report.png}
+    \caption{Persistent Timed Practice Report (\texttt{/timed-practice/2/report}) surviving full page reload with per-skill and per-difficulty breakdowns.}
+    \label{fig:timed_report}
+\end{figure}
+
+\subsection{Qualitative Case Analysis}
+Tracing User~16 (\textit{Alex Acceptance}) end-to-end verified cross-feature consistency in PostgreSQL (Fig.~\ref{fig:trajectory}):
+\begin{itemize}
+    \item \textbf{Diagnostic \& Practice:} Completing the 10-question diagnostic (90\% accuracy) and answering an LLM-generated \textit{Queues} question updated \textit{Queues} to $K=60.0\% \pm 20.0\%$ ($\alpha=3, \beta=2$).
+    \item \textbf{Remediation \& Reassessment:} Completing \textit{Graphs} remediation Plan~\#40 (3/3 activities) left $(\alpha,\beta)$ unchanged until the 3-question reassessment raised \textit{Graphs} from $60.0\%$ to $75.0\%$ ($\Delta K = +15.0\%$).
+    \item \textbf{Timed Practice \& Coding:} Timed session~\#2 achieved 100\% (5/5 in 20~s), updating \textit{Python} ($80.0\%$) and \textit{JavaScript} ($66.7\%$). Coding submission~\#54 (\texttt{WRONG\_ANSWER} on \textit{Pair Sum Indices}) updated only primary skill \textit{Arrays} ($40.0\%$), while Mock Interview~\#3 ($6.66/10$) remained isolated from $(\alpha,\beta)$.
+    \item \textbf{Resume Isolation:} Uploading \texttt{sample\_resume.docx} extracted 16 skills and displayed \texttt{ATS 92\%} on \texttt{/dashboard} across reloads without altering any Skill Twin $(\alpha,\beta)$ row.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    width=\columnwidth,
+    height=4.4cm,
+    bar width=11pt,
+    ylabel={Posterior Mastery $K$ (\%)},
+    symbolic x coords={Python,Graphs,JavaScript,Queues,Trees,Arrays},
+    xtick=data,
+    x tick label style={font=\scriptsize},
+    yticklabel style={font=\scriptsize},
+    ylabel style={font=\scriptsize},
+    ymin=0,
+    ymax=100,
+    nodes near coords,
+    every node near coord/.append style={font=\tiny},
+    grid=major,
+    grid style={dashed, gray!30}
+]
+\addplot[fill=teal!60] coordinates {
+    (Python,80.0) (Graphs,75.0) (JavaScript,66.7) (Queues,60.0) (Trees,60.0) (Arrays,40.0)
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Observed Skill Twin posterior mastery $K$ (\%) for test student User~16 after completing diagnostic, practice, reassessment, timed practice, and coding workflows.}
+\label{fig:trajectory}
+\end{figure}
+
+\subsection{Limitations and Practical Failure Modes}
+Two practical limits remain in the current build: (1) running a 7B Ollama model on local hardware takes roughly 30--60~s per batch call, so 11 less-common skills (such as \textit{Azure}, \textit{GCP}, and \textit{Django}) still have 0 questions until batch generation finishes; and (2) Chrome DevTools MCP blocked OS file-picker automation on host paths, so resume upload was verified via live API upload followed by browser reload checks on \texttt{/dashboard}.
+
+\FloatBarrier
+\section{Conclusion}
+SkillTwin-IR brings Beta-Bernoulli mastery tracking, strict prerequisite root-cause diagnosis, Docker-isolated code grading, and gated LLM question generation together in one auditable readiness platform. Keeping resume extractions, remediation checklists, and mock interview scores separate from Bayesian $(\alpha, \beta)$ updates prevents inflated readiness labels and lets students see both what they know and how certain the system is. Across 18 backend test suites (295/295 passing), static Next.js builds (0 TypeScript errors across 23 routes), live ownership checks (\texttt{401}/\texttt{400}/\texttt{403}), and browser end-to-end testing (26/28 steps), the platform behaves consistently from onboarding through role readiness.
+
+\section{Future Work}
+Three extensions are planned next: finishing bulk LLM question-bank generation across all 52 skills and adding more Docker-verified coding problems via the idempotent batch runner; fitting two-parameter logistic IRT difficulty weights alongside the Bayesian Skill Twin; and replacing development \texttt{X-User-ID} headers with production OAuth/JWT authentication and autoscaled cloud sandboxes.
+
+\begin{thebibliography}{00}
+\bibitem{chi2011instructional} M. Chi, K. VanLehn, D. Litman, and P. Jordan, ``Empirically evaluating the application of reinforcement learning to the induction of effective and adaptive pedagogical strategies,'' \textit{User Modeling and User-Adapted Interaction}, vol. 21, pp. 137--180, 2011.
+\bibitem{embretson2013item} S. E. Embretson and S. P. Reise, \textit{Item Response Theory for Psychologists}. Psychology Press, 2013.
+\bibitem{yudelson2013individualized} M. V. Yudelson, K. R. Koedinger, and G. J. Gordon, ``Individualized Bayesian knowledge tracing models,'' in \textit{Artificial Intelligence in Education (AIED)}, Springer, 2013, pp. 171--180.
+\bibitem{merkel2014docker} D. Merkel, ``Docker: Lightweight Linux containers for consistent development and deployment,'' \textit{Linux Journal}, vol. 2014, no. 239, p. 2, 2014.
+\bibitem{piech2015deep} C. Piech et al., ``Deep knowledge tracing,'' in \textit{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 28, 2015, pp. 505--513.
+\bibitem{khajah2016deep} M. Khajah, R. V. Lindsey, and M. C. Mozer, ``How deep is knowledge tracing?'' in \textit{Proceedings of the International Conference on Educational Data Mining (EDM)}, 2016, pp. 94--101.
+\bibitem{pelanek2017bayesian} R. Pel{\'a}nek, ``Bayesian knowledge tracing, logistic models, and beyond: An overview of learner modeling techniques,'' \textit{User Modeling and User-Adapted Interaction}, vol. 27, pp. 313--350, 2017.
+\bibitem{keuning2018systematic} H. Keuning, J. Jeuring, and B. Heeren, ``A systematic literature review of automated feedback generation for programming exercises,'' \textit{ACM Transactions on Computing Education (TOCE)}, vol. 19, no. 1, pp. 1--43, 2018.
+\bibitem{nakagawa2019gkt} H. Nakagawa, Y. Iwasawa, and Y. Matsuo, ``Graph-based knowledge tracing: Modeling student proficiency using graph neural network,'' in \textit{IEEE/WIC/ACM International Conference on Web Intelligence}, 2019, pp. 156--163.
+\bibitem{pandey2019self} S. Pandey and G. Karypis, ``A self-attentive model for knowledge tracing,'' in \textit{Proceedings of the International Conference on Educational Data Mining (EDM)}, 2019, pp. 384--389.
+\bibitem{ghosh2020context} A. Ghosh, N. Heffernan, and A. S. Lan, ``Context-aware attentive knowledge tracing,'' in \textit{Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining}, 2020, pp. 2330--2339.
+\bibitem{kurdi2020systematic} G. Kurdi, J. Leo, B. Parsia, U. Sattler, and S. Al-Emari, ``A systematic review of automatic question generation for educational purposes,'' \textit{International Journal of Artificial Intelligence in Education}, vol. 30, pp. 121--204, 2020.
+\bibitem{chen2021evaluating} M. Chen et al., ``Evaluating large language models trained on code,'' \textit{arXiv preprint arXiv:2107.03374}, 2021.
+\bibitem{abdelrahman2023knowledge} G. Abdelrahman, Q. Wang, and B. Nunes, ``Knowledge tracing: A survey,'' \textit{ACM Computing Surveys}, vol. 55, no. 11, pp. 1--37, 2023.
+\bibitem{kasneci2023chatgpt} E. Kasneci et al., ``ChatGPT for good? On opportunities and challenges of large language models for education,'' \textit{Learning and Individual Differences}, vol. 103, p. 102274, 2023.
+\bibitem{qwen2024technical} A. Yang et al., ``Qwen2.5 technical report,'' \textit{arXiv preprint arXiv:2412.15115}, 2024.
+\bibitem{ramirez2024fastapi} S. Ram{\'i}rez, ``FastAPI: High-performance Python web framework for building APIs,'' \textit{FastAPI Technical Documentation}, 2024. [Online]. Available: \url{https://fastapi.tiangolo.com/}
+\bibitem{postgresql2024} PostgreSQL Global Development Group, \textit{PostgreSQL 16 Documentation}, 2024. [Online]. Available: \url{https://www.postgresql.org/docs/16/}
+\bibitem{sqlalchemy2024} M. Bayer, ``SQLAlchemy: The database toolkit for Python,'' \textit{SQLAlchemy Documentation}, 2024. [Online]. Available: \url{https://docs.sqlalchemy.org/}
+\bibitem{nextjs2024} Vercel, ``Next.js App Router and React architecture documentation,'' 2024. [Online]. Available: \url{https://nextjs.org/docs}
+\end{thebibliography}
+
+\end{document}

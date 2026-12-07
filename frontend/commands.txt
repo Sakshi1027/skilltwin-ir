@@ -1,0 +1,45 @@
+Terminal 1
+cd "C:\7th sem\wic_internship\skilltwin-ir"
+>> docker compose up -d postgres
+>> docker ps
+
+Terminal 2
+cd backend
+.\.venv\Scripts\Activate.ps1
+uvicorn app.main:app --reload
+
+Terminal 3
+cd frontend
+npm run dev
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

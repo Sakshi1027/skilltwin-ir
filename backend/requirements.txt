@@ -1,0 +1,13 @@
+fastapi[all]
+sqlalchemy
+psycopg2-binary
+alembic
+pydantic
+pydantic-settings
+uvicorn
+pytest
+httpx
+pytest-asyncio
+PyMuPDF
+python-docx
+python-multipart
