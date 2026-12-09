@@ -1,0 +1,152 @@
+name: Publish Container Images to GHCR (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Docker image tag to publish to ghcr.io"
+        required: true
+        default: "phase19c"
+        type: string
+      build_target:
+        description: "Which image(s) to build and push"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - backend
+          - frontend
+      next_public_api_url:
+        description: "Production backend HTTPS URL baked into the Next.js frontend bundle (required for frontend/all)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-backend:
+    if: ${{ inputs.build_target == 'all' || inputs.build_target == 'backend' }}
+    name: Build & Push Backend Image (GHCR)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase repository owner for GHCR image name
+        id: meta
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/skilltwin-ir-backend:${{ inputs.image_tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+  publish-frontend:
+    if: ${{ inputs.build_target == 'all' || inputs.build_target == 'frontend' }}
+    name: Build & Push Frontend Image (GHCR)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate NEXT_PUBLIC_API_URL for production
+        env:
+          API_URL_INPUT: ${{ inputs.next_public_api_url }}
+        run: |
+          python3 - <<'PY'
+          import ipaddress
+          import os
+          import sys
+          from urllib.parse import urlsplit
+
+          raw = (os.environ.get("API_URL_INPUT") or "").strip()
+          if not raw:
+              print("::error::next_public_api_url must be provided when building frontend.")
+              sys.exit(1)
+
+          try:
+              parsed = urlsplit(raw)
+          except ValueError as exc:
+              print(f"::error::Malformed next_public_api_url: {exc}")
+              sys.exit(1)
+
+          if parsed.scheme.lower() != "https":
+              print("::error::next_public_api_url must use https:// in production.")
+              sys.exit(1)
+
+          if parsed.username is not None or parsed.password is not None:
+              print("::error::next_public_api_url must not contain userinfo credentials.")
+              sys.exit(1)
+
+          host = (parsed.hostname or "").strip().lower().rstrip(".")
+          if not host:
+              print("::error::next_public_api_url must include a valid hostname.")
+              sys.exit(1)
+
+          if host == "localhost" or host.endswith(".localhost") or host.endswith(".local") or host.endswith(".internal"):
+              print("::error::next_public_api_url must not point to localhost or a local-only domain.")
+              sys.exit(1)
+
+          try:
+              ip = ipaddress.ip_address(host)
+          except ValueError:
+              ip = None
+
+          if ip is not None and (
+              ip.is_loopback
+              or ip.is_private
+              or ip.is_link_local
+              or ip.is_multicast
+              or ip.is_reserved
+              or ip.is_unspecified
+          ):
+              print("::error::next_public_api_url must not point to a non-public IP address.")
+              sys.exit(1)
+
+          print("Validated production NEXT_PUBLIC_API_URL.")
+          PY
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lowercase repository owner for GHCR image name
+        id: meta
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ inputs.next_public_api_url }}
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/skilltwin-ir-frontend:${{ inputs.image_tag }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
