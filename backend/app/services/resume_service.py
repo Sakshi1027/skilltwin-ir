@@ -1,3 +1,4 @@
+import io
 import os
 import uuid
 import fitz  # PyMuPDF
@@ -10,6 +11,7 @@ from app.models.resume import Resume
 from app.models.student_skill import StudentSkill
 from app.utils.text_processing import clean_resume_text
 from app.services.skill_extraction_service import extract_skills_from_text
+from app.services.storage_service import UPLOAD_DIR, get_resume_storage
 
 # ---------------------------------------------------------------------------
 # Config
@@ -19,17 +21,16 @@ ALLOWED_MIME_TYPES = {
     "application/pdf": ".pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx"
 }
-UPLOAD_DIR = os.path.join("uploads", "resumes")
 
-# Ensure upload directory exists
+# Ensure local upload directory exists for dev/CI
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # ---------------------------------------------------------------------------
 # Text Extraction
 # ---------------------------------------------------------------------------
-def extract_pdf_text(file_path: str) -> str:
+def extract_pdf_text_bytes(content: bytes) -> str:
     try:
-        doc = fitz.open(file_path)
+        doc = fitz.open(stream=content, filetype="pdf")
         text = ""
         for page in doc:
             text += page.get_text()
@@ -38,9 +39,9 @@ def extract_pdf_text(file_path: str) -> str:
         print(f"Failed to extract PDF text: {e}")
         return ""
 
-def extract_docx_text(file_path: str) -> str:
+def extract_docx_text_bytes(content: bytes) -> str:
     try:
-        doc = docx.Document(file_path)
+        doc = docx.Document(io.BytesIO(content))
         text = "\n".join([para.text for para in doc.paragraphs])
         # Also extract table text
         for table in doc.tables:
@@ -51,6 +52,14 @@ def extract_docx_text(file_path: str) -> str:
     except Exception as e:
         print(f"Failed to extract DOCX text: {e}")
         return ""
+
+def extract_pdf_text(file_path: str) -> str:
+    with open(file_path, "rb") as f:
+        return extract_pdf_text_bytes(f.read())
+
+def extract_docx_text(file_path: str) -> str:
+    with open(file_path, "rb") as f:
+        return extract_docx_text_bytes(f.read())
 
 # ---------------------------------------------------------------------------
 # Main Service Logic
@@ -68,12 +77,8 @@ def delete_resume(db: Session, resume_id: int):
         
     user_id = db_resume.user_id
     
-    # 1. Delete physical file
-    if os.path.exists(db_resume.file_path):
-        try:
-            os.remove(db_resume.file_path)
-        except OSError:
-            pass
+    # 1. Delete physical file / blob
+    get_resume_storage().delete(db_resume.file_path)
             
     # 2. Delete DB record
     db.delete(db_resume)
@@ -136,24 +141,21 @@ async def process_resume_upload(db: Session, user_id: int, file: UploadFile):
     if len(content) == 0:
         raise HTTPException(status_code=400, detail="File is empty.")
 
-    # 4. Save file locally with unique name
+    # 4. Save file via configured storage (Azure Blob in prod, local disk in dev/CI)
     unique_filename = f"{uuid.uuid4().hex[:8]}_{file.filename}"
-    # Sanitize filename (basic)
     unique_filename = "".join(c for c in unique_filename if c.isalnum() or c in "._-")
-    file_path = os.path.join(UPLOAD_DIR, unique_filename)
-    
-    with open(file_path, "wb") as f:
-        f.write(content)
+    storage = get_resume_storage()
+    file_path = storage.save(unique_filename, content, file.content_type)
 
     # 5. Extract text
     raw_text = ""
     if ext == ".pdf":
-        raw_text = extract_pdf_text(file_path)
+        raw_text = extract_pdf_text_bytes(content)
     elif ext == ".docx":
-        raw_text = extract_docx_text(file_path)
+        raw_text = extract_docx_text_bytes(content)
 
     if not raw_text.strip():
-        # Keep the file but inform the user
+        storage.delete(file_path)
         raise HTTPException(status_code=400, detail="Could not extract any text from the document. Scanned images are not supported.")
 
     # 6. Create Resume record

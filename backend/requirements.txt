@@ -11,3 +11,6 @@ pytest-asyncio
 PyMuPDF
 python-docx
 python-multipart
+PyJWT
+argon2-cffi
+azure-storage-blob

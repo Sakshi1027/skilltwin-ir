@@ -9,10 +9,12 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, index=True, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
+    password_hash = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     student_profile = relationship("StudentProfile", back_populates="user", uselist=False, cascade="all, delete-orphan")
     resumes = relationship("Resume", back_populates="user", cascade="all, delete-orphan")
+    refresh_tokens = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")
     student_roles = relationship("StudentRole", back_populates="user", cascade="all, delete-orphan")
     student_skills = relationship("StudentSkill", back_populates="user", cascade="all, delete-orphan")
     assessment_sessions = relationship("AssessmentSession", back_populates="user", cascade="all, delete-orphan")

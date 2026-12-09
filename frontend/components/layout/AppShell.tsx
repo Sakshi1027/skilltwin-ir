@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { SidebarNav } from "./SidebarNav";
 import { TopBar, TopBarNotification } from "./TopBar";
-import { getUser } from "../../services/api";
+import { getUser, refreshAuthSession } from "../../services/api";
 import { getDevUserId } from "../../services/devSession";
 
 interface AppShellProps {
@@ -28,13 +28,25 @@ export function AppShell({
 
   useEffect(() => {
     if (propUserName) return;
-    const uid = getDevUserId();
-    if (!uid) return;
-    getUser(uid)
-      .then((u) => setFetchedName(u.name))
-      .catch(() => {
-        // ignore in shell fallback
-      });
+    let active = true;
+    (async () => {
+      let uid = getDevUserId();
+      if (!uid) {
+        const ok = await refreshAuthSession();
+        if (ok) uid = getDevUserId();
+      }
+      if (!uid || !active) return;
+      getUser(uid)
+        .then((u) => {
+          if (active) setFetchedName(u.name);
+        })
+        .catch(() => {
+          // ignore in shell fallback
+        });
+    })();
+    return () => {
+      active = false;
+    };
   }, [propUserName]);
 
   return (

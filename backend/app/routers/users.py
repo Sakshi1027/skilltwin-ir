@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies.dev_identity import assert_same_user, require_dev_user_id
@@ -9,6 +9,7 @@ from app.schemas.recommendation import RecommendationRead
 from app.schemas.resume import ResumeRead
 from app.schemas.student_skill import UserSkillRead
 from app.services import user_service, student_role_service, skill_state_service, recommendation_service, resume_service
+from app.services.auth_service import enforce_rate_limit, get_client_ip, is_production, issue_token_pair, set_auth_cookies
 
 router = APIRouter()
 
@@ -27,9 +28,19 @@ def read_user(
 
 
 @router.post("/users", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def create_user(user: UserCreate, db: Session = Depends(get_db)):
-    # user_service.create_user raises HTTPException(409) on duplicate email
-    return user_service.create_user(db=db, user=user)
+def create_user(
+    user: UserCreate,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    if is_production() or user.password:
+        enforce_rate_limit(db, "register_ip", get_client_ip(request))
+    db_user = user_service.create_user(db=db, user=user)
+    if user.password:
+        _, refresh_token, csrf_token, _ = issue_token_pair(db, user_id=db_user.id)
+        set_auth_cookies(response, refresh_token=refresh_token, csrf_token=csrf_token)
+    return db_user
 
 
 @router.get(

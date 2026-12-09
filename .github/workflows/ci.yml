@@ -138,6 +138,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: ci_placeholder_password
           DATABASE_URL: postgresql+psycopg2://skilltwin_prod:ci_placeholder_password@postgres:5432/skilltwin_prod
+          JWT_SECRET: ci_placeholder_jwt_secret
         run: docker compose -f docker-compose.prod.yml config --quiet
 
       - name: Build backend Docker image

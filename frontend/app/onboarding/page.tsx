@@ -11,6 +11,7 @@ import { ArrowRightIcon, MoonIcon, SparklesIcon, SunIcon } from "../../component
 interface FormData {
   name: string;
   email: string;
+  password: string;
   college: string;
   education: string;
   graduation_year: string;
@@ -20,6 +21,7 @@ interface FormData {
 interface FormErrors {
   name?: string;
   email?: string;
+  password?: string;
   college?: string;
   education?: string;
   graduation_year?: string;
@@ -39,6 +41,10 @@ function validateForm(data: FormData): FormErrors {
     errors.email = "Email is required.";
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
     errors.email = "Please enter a valid email address.";
+  }
+
+  if (!data.password || data.password.length < 8) {
+    errors.password = "Password must be at least 8 characters.";
   }
 
   if (!data.college.trim()) {
@@ -127,6 +133,7 @@ export default function OnboardingPage() {
   const [formData, setFormData] = useState<FormData>({
     name: "",
     email: "",
+    password: "",
     college: "",
     education: "",
     graduation_year: "",
@@ -161,6 +168,7 @@ export default function OnboardingPage() {
       const user = await createUser({
         name: formData.name,
         email: formData.email,
+        password: formData.password,
       });
 
       await createProfile({
@@ -282,6 +290,17 @@ export default function OnboardingPage() {
               value={formData.email}
               placeholder="e.g. sakshi@example.com"
               error={errors.email}
+              disabled={submitting}
+              onChange={handleChange}
+            />
+            <InputField
+              id="password"
+              label="Password"
+              type="password"
+              name="password"
+              value={formData.password}
+              placeholder="Minimum 8 characters"
+              error={errors.password}
               disabled={submitting}
               onChange={handleChange}
             />

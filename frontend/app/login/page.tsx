@@ -21,7 +21,9 @@ export default function LoginPage() {
   const { theme, toggleTheme } = useTheme();
 
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -42,10 +44,15 @@ export default function LoginPage() {
       return;
     }
     setEmailError(null);
+    if (!password) {
+      setPasswordError("Password is required.");
+      return;
+    }
+    setPasswordError(null);
     setLoading(true);
 
     try {
-      const user = await loginByEmail(email.trim().toLowerCase());
+      const user = await loginByEmail(email.trim().toLowerCase(), password);
       setDevUserId(user.id);
       router.push("/dashboard");
     } catch (err: unknown) {
@@ -141,6 +148,44 @@ export default function LoginPage() {
                 className="text-xs font-medium text-rose-600 dark:text-rose-400"
               >
                 {emailError}
+              </p>
+            )}
+          </div>
+
+          {/* Password field */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300"
+            >
+              Password
+            </label>
+            <input
+              id="login-password"
+              type="password"
+              name="password"
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (passwordError) setPasswordError(null);
+                if (apiError) setApiError(null);
+              }}
+              placeholder="Enter your password"
+              disabled={loading}
+              className={`w-full rounded-xl border px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-[#161b28] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all ${
+                passwordError
+                  ? "border-rose-400 focus:ring-rose-500/30"
+                  : "border-slate-200 dark:border-slate-700 focus:ring-indigo-500/30 focus:border-indigo-500"
+              } disabled:opacity-50 disabled:cursor-not-allowed`}
+              aria-describedby={passwordError ? "login-password-error" : undefined}
+              aria-invalid={passwordError ? "true" : "false"}
+            />
+            {passwordError && (
+              <p
+                id="login-password-error"
+                className="text-xs font-medium text-rose-600 dark:text-rose-400"
+              >
+                {passwordError}
               </p>
             )}
           </div>

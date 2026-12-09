@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Form, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, UploadFile, File, Form, status
 from sqlalchemy.orm import Session
 from typing import List
 from app.config import settings
@@ -7,6 +7,7 @@ from app.dependencies.dev_identity import assert_same_user, require_dev_user_id
 from app.schemas.resume import ResumeRead
 from app.services import resume_service
 from app.services.question_generation_service import auto_fill_skills_background
+from app.services.storage_service import get_resume_storage
 
 router = APIRouter(
     prefix="/resumes",
@@ -49,6 +50,35 @@ def get_resume(
         raise HTTPException(status_code=404, detail="Resume not found")
     assert_same_user(caller_id, db_resume.user_id)
     return db_resume
+
+@router.get("/{resume_id}/download")
+def download_resume(
+    resume_id: int,
+    caller_id: int = Depends(require_dev_user_id),
+    db: Session = Depends(get_db),
+):
+    """
+    Download the original uploaded resume file (ownership enforced).
+    """
+    db_resume = resume_service.get_resume(db, resume_id)
+    if not db_resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    assert_same_user(caller_id, db_resume.user_id)
+    try:
+        data = get_resume_storage().read(db_resume.file_path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Resume file not found in storage")
+    media_type = (
+        "application/pdf"
+        if db_resume.file_name.lower().endswith(".pdf")
+        else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    safe_name = "".join(c for c in db_resume.file_name if c.isalnum() or c in "._- ")
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
 
 @router.delete("/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_resume(

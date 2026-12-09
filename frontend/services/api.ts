@@ -9,7 +9,15 @@
  * Falls back to http://localhost:8000 in local development.
  */
 
-import { getDevUserId, setDevUserId } from "./devSession";
+import {
+  clearDevUserId,
+  getAccessToken,
+  getCsrfToken,
+  getDevUserId,
+  setAuthSession,
+  setCsrfToken,
+  setDevUserId,
+} from "./devSession";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -58,21 +66,91 @@ export interface ApiError {
 // Helpers
 // ---------------------------------------------------------------------------
 
-export function getAuthHeaders(extraHeaders?: HeadersInit): Headers {
-  const uid = getDevUserId();
-  if (!uid || uid <= 0) {
-    throw new Error(
-      "Missing local development identity. Please sign in or complete onboarding first."
-    );
+export interface AuthSessionResponse extends User {
+  access_token: string;
+  csrf_token: string;
+  token_type: string;
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = getCsrfToken();
+  if (existing) return existing;
+  try {
+    const res = await fetch(`${API_URL}/auth/csrf`, {
+      method: "GET",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { csrf_token?: string };
+    if (data.csrf_token) {
+      setCsrfToken(data.csrf_token);
+      return data.csrf_token;
+    }
+  } catch {
+    // ignore network errors
   }
+  return null;
+}
+
+export async function refreshAuthSession(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const csrf = await ensureCsrfToken();
+      if (!csrf) return false;
+      const res = await fetch(`${API_URL}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-CSRF-Token": csrf },
+      });
+      if (!res.ok) return false;
+      const session = (await res.json()) as AuthSessionResponse;
+      setAuthSession(session.id, session.access_token, session.csrf_token);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+export function getAuthHeaders(extraHeaders?: HeadersInit): Headers {
   const headers = new Headers(extraHeaders);
-  headers.set("X-User-ID", String(uid));
-  return headers;
+  const token = getAccessToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+    return headers;
+  }
+  if (process.env.NODE_ENV !== "production") {
+    const uid = getDevUserId();
+    if (uid && uid > 0) {
+      headers.set("X-User-ID", String(uid));
+      return headers;
+    }
+  }
+  throw new Error(
+    "Authentication required. Please sign in or complete onboarding first."
+  );
 }
 
 async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  if (!getAccessToken()) {
+    await refreshAuthSession();
+  }
   const headers = getAuthHeaders(init.headers);
-  return fetch(input, { ...init, headers });
+  let response = await fetch(input, { ...init, headers, credentials: "include" });
+  if (response.status === 401) {
+    const refreshed = await refreshAuthSession();
+    if (refreshed) {
+      const retryHeaders = getAuthHeaders(init.headers);
+      response = await fetch(input, { ...init, headers: retryHeaders, credentials: "include" });
+    }
+  }
+  return response;
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
@@ -110,9 +188,22 @@ export async function checkBackendHealth(): Promise<{ status: string } | null> {
 export async function createUser(payload: {
   name: string;
   email: string;
+  password?: string;
 }): Promise<User> {
+  if (payload.password) {
+    const response = await fetch(`${API_URL}/auth/register`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const session = await handleResponse<AuthSessionResponse>(response);
+    setAuthSession(session.id, session.access_token, session.csrf_token);
+    return session;
+  }
   const response = await fetch(`${API_URL}/users`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -126,13 +217,37 @@ export async function getUser(userId: number): Promise<User> {
   return handleResponse<User>(response);
 }
 
-export async function loginByEmail(email: string): Promise<User> {
+export async function loginByEmail(email: string, password?: string): Promise<User> {
   const response = await fetch(`${API_URL}/auth/login`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify(password ? { email, password } : { email }),
   });
-  return handleResponse<User>(response);
+  const session = await handleResponse<AuthSessionResponse>(response);
+  if (session.access_token && session.csrf_token) {
+    setAuthSession(session.id, session.access_token, session.csrf_token);
+  } else {
+    setDevUserId(session.id);
+  }
+  return session;
+}
+
+export async function logoutSession(): Promise<void> {
+  try {
+    const csrf = await ensureCsrfToken();
+    if (csrf) {
+      await fetch(`${API_URL}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "X-CSRF-Token": csrf },
+      });
+    }
+  } catch {
+    // ignore network errors during logout
+  } finally {
+    clearDevUserId();
+  }
 }
 
 

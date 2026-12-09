@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { logoutSession } from "../../services/api";
 import { clearDevUserId } from "../../services/devSession";
 import {
   LayoutDashboardIcon,
@@ -90,7 +91,8 @@ export function SidebarNav({
   const pathname = usePathname();
   const router = useRouter();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logoutSession();
     clearDevUserId();
     onCloseMobile();
     router.push("/");

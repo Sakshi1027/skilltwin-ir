@@ -38,4 +38,4 @@ def test_pg_db_connects_to_isolated_skilltwin_test(pg_db):
     db_name = pg_db.execute(text("SELECT current_database()")).scalar_one()
     assert db_name == "skilltwin_test"
     rev = pg_db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert rev == "b2c3d4e5f6a7"
+    assert rev == "c3d4e5f6a7b8"
